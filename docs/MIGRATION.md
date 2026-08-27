@@ -205,10 +205,14 @@ populate docling's `pages` map (`{"1": {"size": {...}, "page_no": 1}}`) and
 per-item `prov` (`page_no` + BOTTOMLEFT-origin bbox in points + `charspan`),
 so `DoclingDocument.load_from_json(...)` in Python docling-core gets working
 bounding-box highlighting, page attribution and coordinate filtering — from
-the CLI, serve, and the Python/Node bindings alike. One caveat vs Python
+the CLI, serve, and the Python/Node bindings alike. A paragraph assembled
+from several layout regions — merged across columns by the reading-order
+merges, or across a page break by the continuation merges — carries one
+`prov` entry per source region (page + bbox + the fragment's `charspan` over
+the joined text), like Python docling's merged items; single-region items
+keep their one whole-text entry. One caveat vs Python
 docling: coordinates round-trip through the DocLang 0–511 grid, so they carry
-a quantization of up to ~page-size/512 (≈1.6 pt on A4); `charspan` always
-starts at 0 (docling.rs does not track sub-item spans).
+a quantization of up to ~page-size/512 (≈1.6 pt on A4).
 
 ---
 

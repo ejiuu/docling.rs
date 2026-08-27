@@ -920,6 +920,18 @@ fn emit_nodes(out: &mut Out, depth: i32, nodes: &[Node], i: &mut usize, level: u
                 emit_located(out, depth, location, inner);
                 *i += 1;
             }
+            // DocLang carries a single <location>; a multi-fragment item
+            // renders over its first fragment, like the pre-merge item did.
+            Node::LocatedMulti { fragments, inner } => {
+                match fragments.first() {
+                    Some(f) => emit_located(out, depth, &f.location, inner),
+                    None => {
+                        let mut j = 0usize;
+                        emit_nodes(out, depth, std::slice::from_ref(inner.as_ref()), &mut j, 0);
+                    }
+                }
+                *i += 1;
+            }
             Node::PageBreak => {
                 out.push(depth, "<page_break/>".to_string());
                 *i += 1;

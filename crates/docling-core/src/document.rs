@@ -38,6 +38,16 @@ pub struct DoclingDocument {
     pub confidence: Option<crate::confidence::ConfidenceReport>,
 }
 
+/// One provenance fragment of a [`Node::LocatedMulti`] item: the 1-based page
+/// the fragment sits on, its 0–511 grid box, and the half-open char range of
+/// the fragment within the item's text (the JSON `charspan`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProvFragment {
+    pub page_no: usize,
+    pub location: [u16; 4],
+    pub chars: [usize; 2],
+}
+
 /// A single piece of document content.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
@@ -179,6 +189,17 @@ pub enum Node {
     /// tokens as the element's first children.
     Located {
         location: [u16; 4],
+        inner: Box<Node>,
+    },
+    /// A provenance wrapper for an item assembled from more than one layout
+    /// region — a paragraph merged across columns (intra-page reading-order
+    /// merges) or across a page break (continuation merges). The JSON export
+    /// emits one `prov` entry per fragment (page + bbox + charspan), the shape
+    /// Python docling gives merged items; every other serializer treats the
+    /// wrapper as a [`Node::Located`] over the first fragment, so Markdown and
+    /// DocLang output is unchanged.
+    LocatedMulti {
+        fragments: Vec<ProvFragment>,
         inner: Box<Node>,
     },
     /// A PDF page header or footer (docling's `page_header`/`page_footer`
@@ -677,7 +698,9 @@ impl DoclingDocument {
         fn unwrap_table(n: &Node) -> Option<&Table> {
             match n {
                 Node::Table(t) => Some(t),
-                Node::Located { inner, .. } => unwrap_table(inner),
+                Node::Located { inner, .. } | Node::LocatedMulti { inner, .. } => {
+                    unwrap_table(inner)
+                }
                 _ => None,
             }
         }
@@ -692,7 +715,9 @@ impl DoclingDocument {
         fn unwrap_table(n: &mut Node) -> Option<&mut Table> {
             match n {
                 Node::Table(t) => Some(t),
-                Node::Located { inner, .. } => unwrap_table(inner),
+                Node::Located { inner, .. } | Node::LocatedMulti { inner, .. } => {
+                    unwrap_table(inner)
+                }
                 _ => None,
             }
         }

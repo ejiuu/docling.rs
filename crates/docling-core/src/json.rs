@@ -10,7 +10,7 @@
 
 use serde_json::{json, Value};
 
-use crate::document::{DoclingDocument, Node, Table};
+use crate::document::{DoclingDocument, Node, ProvFragment, Table};
 
 const SCHEMA_VERSION: &str = "1.10.0";
 
@@ -97,6 +97,26 @@ pub fn to_json(doc: &DoclingDocument) -> Value {
     let mut b = Builder::default();
     let body = b.walk_into(&doc.nodes, "#/body");
 
+    // Resolve multi-fragment provenance now that every page's size is known —
+    // a fragment can sit on a page whose `PageInfo` marker came *after* the
+    // item in the walk (a paragraph continuing onto the next page).
+    for (idx, fragments) in std::mem::take(&mut b.multi_prov) {
+        let entries: Vec<Value> = fragments
+            .iter()
+            .filter_map(|f| {
+                let (w, h) = b
+                    .pages
+                    .iter()
+                    .find(|(n, _, _)| *n == f.page_no)
+                    .map(|(_, w, h)| (*w, *h))?;
+                Some(prov_entry(f.page_no, f.location, w, h, f.chars))
+            })
+            .collect();
+        if !entries.is_empty() {
+            b.texts[idx]["prov"] = Value::Array(entries);
+        }
+    }
+
     let mut out = json!({
         "schema_name": "DoclingDocument",
         "version": SCHEMA_VERSION,
@@ -171,6 +191,13 @@ struct Builder {
     /// The enclosing [`Node::Located`] wrapper's 0–511 grid box, waiting to be
     /// consumed as the next item's provenance.
     pending_loc: Option<[u16; 4]>,
+    /// The enclosing [`Node::LocatedMulti`] wrapper's fragments, waiting to be
+    /// claimed by the next text item.
+    pending_multi: Option<Vec<ProvFragment>>,
+    /// Multi-fragment provenance claimed during the walk, resolved into `prov`
+    /// arrays by [`to_json`] once all page sizes are known: `texts` index →
+    /// fragments.
+    multi_prov: Vec<(usize, Vec<ProvFragment>)>,
 }
 
 impl Builder {
@@ -180,21 +207,16 @@ impl Builder {
     /// the item's text length in characters (0 for tables and pictures, whose
     /// charspan docling emits as `[0, 0]`).
     fn take_prov(&mut self, char_len: usize) -> Value {
-        let Some([x0, y0, x1, y1]) = self.pending_loc.take() else {
+        let Some(loc) = self.pending_loc.take() else {
             return json!([]);
         };
-        let r2 = |v: f64| (v * 100.0).round() / 100.0;
-        json!([{
-            "page_no": self.cur_page,
-            "bbox": {
-                "l": r2(x0 as f64 * self.cur_w / 512.0),
-                "t": r2(self.cur_h - y0 as f64 * self.cur_h / 512.0),
-                "r": r2(x1 as f64 * self.cur_w / 512.0),
-                "b": r2(self.cur_h - y1 as f64 * self.cur_h / 512.0),
-                "coord_origin": "BOTTOMLEFT",
-            },
-            "charspan": [0, char_len],
-        }])
+        json!([prov_entry(
+            self.cur_page,
+            loc,
+            self.cur_w,
+            self.cur_h,
+            [0, char_len]
+        )])
     }
 
     /// Adopt a node's own location field (tables, formulas, list items carry
@@ -292,6 +314,17 @@ impl Builder {
                 self.pending_loc = None;
                 r
             }
+            // A multi-fragment wrapper: the fragments become one `prov` entry
+            // each — resolved after the walk in [`to_json`], since a fragment
+            // can sit on a page whose size isn't known yet.
+            Node::LocatedMulti { fragments, inner } => {
+                if self.cur_page > 0 {
+                    self.pending_multi = Some(fragments.clone());
+                }
+                let r = self.add_node(inner, parent);
+                self.pending_multi = None;
+                r
+            }
             // Page breaks are DocLang-only; docling omits them from the JSON body.
             Node::PageBreak => None,
             // The page marker: record the page's number and size for the
@@ -365,6 +398,9 @@ impl Builder {
     fn add_text(&mut self, label: &str, text: &str, parent: &str, extra: Value) -> String {
         let self_ref = format!("#/texts/{}", self.texts.len());
         let raw = unescape_text(text);
+        if let Some(fragments) = self.pending_multi.take() {
+            self.multi_prov.push((self.texts.len(), fragments));
+        }
         let prov = self.take_prov(raw.chars().count());
         let mut item = json!({
             "self_ref": self_ref,
@@ -854,6 +890,25 @@ fn ref_index(self_ref: &str) -> Option<usize> {
 }
 
 /// Merge the key/values of `extra` (an object) into `target` (an object).
+/// One docling `prov` entry: the 0–511 grid box denormalized against the
+/// page's size into BOTTOMLEFT points, rounded to 2 decimals like docling's
+/// own export, plus the item-text char range the fragment covers.
+fn prov_entry(page_no: usize, loc: [u16; 4], w: f64, h: f64, chars: [usize; 2]) -> Value {
+    let [x0, y0, x1, y1] = loc;
+    let r2 = |v: f64| (v * 100.0).round() / 100.0;
+    json!({
+        "page_no": page_no,
+        "bbox": {
+            "l": r2(x0 as f64 * w / 512.0),
+            "t": r2(h - y0 as f64 * h / 512.0),
+            "r": r2(x1 as f64 * w / 512.0),
+            "b": r2(h - y1 as f64 * h / 512.0),
+            "coord_origin": "BOTTOMLEFT",
+        },
+        "charspan": chars,
+    })
+}
+
 fn merge(target: &mut Value, extra: Value) {
     if let (Some(t), Some(e)) = (target.as_object_mut(), extra.as_object()) {
         for (k, v) in e {
@@ -954,6 +1009,57 @@ mod tests {
         let v: Value = serde_json::from_str(&plain.export_to_json()).unwrap();
         assert_eq!(v["pages"], serde_json::json!({}));
         assert_eq!(v["texts"][0]["prov"], serde_json::json!([]));
+    }
+
+    /// A [`Node::LocatedMulti`] item (a paragraph merged from several layout
+    /// regions) exports one `prov` entry per fragment — page, bbox, and the
+    /// fragment's charspan over the joined text — including a fragment on a
+    /// page whose `PageInfo` marker comes after the item in the stream (a
+    /// continuation pulled back across a page break).
+    #[test]
+    fn multi_fragment_items_export_one_prov_per_fragment() {
+        use crate::document::ProvFragment;
+        let mut doc = DoclingDocument::new("t");
+        doc.push(Node::PageInfo {
+            page_no: 1,
+            width: 512.0,
+            height: 512.0,
+        });
+        doc.push(Node::LocatedMulti {
+            fragments: vec![
+                ProvFragment {
+                    page_no: 1,
+                    location: [0, 0, 256, 64],
+                    chars: [0, 5],
+                },
+                ProvFragment {
+                    page_no: 2,
+                    location: [0, 0, 128, 32],
+                    chars: [6, 11],
+                },
+            ],
+            inner: Box::new(Node::Paragraph {
+                text: "hello world".into(),
+            }),
+        });
+        doc.push(Node::PageInfo {
+            page_no: 2,
+            width: 256.0,
+            height: 256.0,
+        });
+        let v: Value = serde_json::from_str(&doc.export_to_json()).unwrap();
+        let prov = v["texts"][0]["prov"].as_array().unwrap();
+        assert_eq!(prov.len(), 2);
+        assert_eq!(prov[0]["page_no"], 1);
+        assert_eq!(prov[0]["bbox"]["r"], 256.0);
+        assert_eq!(prov[0]["charspan"], serde_json::json!([0, 5]));
+        // The second fragment denormalizes against page 2's own (smaller)
+        // size, recorded after the item was walked.
+        assert_eq!(prov[1]["page_no"], 2);
+        assert_eq!(prov[1]["bbox"]["r"], 64.0);
+        assert_eq!(prov[1]["charspan"], serde_json::json!([6, 11]));
+        // Markdown treats the wrapper like Located: the paragraph renders once.
+        assert_eq!(doc.export_to_markdown().trim(), "hello world");
     }
 
     #[test]

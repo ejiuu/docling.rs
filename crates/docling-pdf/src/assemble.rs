@@ -5,7 +5,7 @@
 //! assigned to its best-containing region, regions are ordered in reading order
 //! (two-column aware), and each becomes a typed node by its layout label.
 
-use docling_core::{Node, PictureClass, PictureImage, Table};
+use docling_core::{Node, PictureClass, PictureImage, ProvFragment, Table};
 #[cfg(feature = "ml")]
 use image::RgbImage;
 
@@ -1762,6 +1762,15 @@ pub fn stamp_page_no(nodes: &mut [Node], page_no: usize) {
     if let Some(Node::PageInfo { page_no: p, .. }) = nodes.first_mut() {
         *p = page_no;
     }
+    // Multi-fragment provenance built during page assembly carries the same
+    // `page_no: 0` placeholder — stamp it alongside the marker.
+    for node in nodes {
+        if let Node::LocatedMulti { fragments, .. } = node {
+            for f in fragments.iter_mut().filter(|f| f.page_no == 0) {
+                f.page_no = page_no;
+            }
+        }
+    }
 }
 
 /// A dense table grid plus its first-class cells (#240): `rows` is the text
@@ -1926,6 +1935,9 @@ pub fn assemble_page(
         }
     }
     let mut merge_suffix: Vec<String> = vec![String::new(); regions.len()];
+    // The merged-in regions, per head — each becomes its own `prov` fragment in
+    // the JSON export (docling keeps one prov entry per merged cluster).
+    let mut merge_children: Vec<Vec<usize>> = vec![Vec::new(); regions.len()];
     for (head, children) in
         crate::reading_order::predict_merges(&boxes, &region_texts, &is_text, &is_skip)
             .into_iter()
@@ -1936,6 +1948,7 @@ pub fn assemble_page(
             if !t.is_empty() {
                 merge_suffix[head].push(' ');
                 merge_suffix[head].push_str(t);
+                merge_children[head].push(c);
             }
             consumed[c] = true;
         }
@@ -2193,6 +2206,7 @@ pub fn assemble_page(
                 let hyperlink = (region.label == "footnote")
                     .then(|| region_hyperlink(region, &page.links))
                     .flatten();
+                let has_hyperlink = hyperlink.is_some();
                 let text = match hyperlink {
                     Some(uri) => {
                         // The strict-mode anchor pairs this item covers are
@@ -2204,7 +2218,35 @@ pub fn assemble_page(
                     }
                     None => escaped,
                 };
-                nodes.push(located(loc, Node::Paragraph { text }))
+                // A merged paragraph keeps one prov fragment per source region
+                // (docling's merged items carry every cluster's geometry, with
+                // charspans over the joined text); the page number placeholder
+                // is stamped by `stamp_page_no`. A hyperlink-wrapped item's
+                // char offsets would no longer match its text, so it keeps the
+                // single-location form.
+                if merge_children[i].is_empty() || has_hyperlink {
+                    nodes.push(located(loc, Node::Paragraph { text }));
+                } else {
+                    let mut cum = region_texts[i].chars().count();
+                    let mut fragments = vec![ProvFragment {
+                        page_no: 0,
+                        location: loc,
+                        chars: [0, cum],
+                    }];
+                    for &ci in &merge_children[i] {
+                        let clen = region_texts[ci].trim().chars().count();
+                        fragments.push(ProvFragment {
+                            page_no: 0,
+                            location: norm_loc(&regions[ci], page.width, page_h),
+                            chars: [cum + 1, cum + 1 + clen],
+                        });
+                        cum += 1 + clen;
+                    }
+                    nodes.push(Node::LocatedMulti {
+                        fragments,
+                        inner: Box::new(Node::Paragraph { text }),
+                    });
+                }
             }
         }
     }
@@ -2245,6 +2287,12 @@ fn rotate_nodes_to_display(nodes: &mut [Node], rot: u16) {
             }
             Node::Located { location, inner } => {
                 rot_loc(location);
+                walk(inner, rot_loc, swap_dims);
+            }
+            Node::LocatedMulti { fragments, inner } => {
+                for f in fragments {
+                    rot_loc(&mut f.location);
+                }
                 walk(inner, rot_loc, swap_dims);
             }
             Node::Furniture { inner, .. } => walk(inner, rot_loc, swap_dims),
@@ -2314,12 +2362,40 @@ fn paragraph_is_open(text: &str) -> bool {
 fn as_paragraph(n: &Node) -> Option<&str> {
     match n {
         Node::Paragraph { text } => Some(text),
-        Node::Located { inner, .. } => match inner.as_ref() {
+        Node::Located { inner, .. } | Node::LocatedMulti { inner, .. } => match inner.as_ref() {
             Node::Paragraph { text } => Some(text),
             _ => None,
         },
         _ => None,
     }
+}
+
+/// The provenance fragments a merge side contributes: a [`Node::LocatedMulti`]
+/// keeps its own (already-stamped) fragments, a [`Node::Located`] becomes one
+/// fragment spanning the side's whole text, anything else contributes none.
+fn prov_fragments(n: &Node, page_no: usize, text_chars: usize) -> Vec<ProvFragment> {
+    match n {
+        Node::Located { location, .. } => vec![ProvFragment {
+            page_no,
+            location: *location,
+            chars: [0, text_chars],
+        }],
+        Node::LocatedMulti { fragments, .. } => fragments.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The 1-based page node `idx` sits on: the nearest preceding [`Node::PageInfo`]
+/// marker's number (0 when the stream carries no markers).
+fn page_of(nodes: &[Node], idx: usize) -> usize {
+    nodes[..=idx]
+        .iter()
+        .rev()
+        .find_map(|n| match n {
+            Node::PageInfo { page_no, .. } => Some(*page_no),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 /// Whether a node is a picture, looking through a [`Node::Located`] wrapper.
@@ -2344,15 +2420,6 @@ fn is_merge_trailer(n: &Node) -> bool {
         )
         || matches!(n, Node::Located { inner, .. } if matches!(inner.as_ref(), Node::Table(_)))
         || as_paragraph(n).is_some_and(looks_like_caption)
-}
-
-/// Rebuild node `i` as a paragraph with `text`, preserving its `<location>`
-/// wrapper (and thus provenance) if it had one.
-fn reparagraph(node: &Node, text: String) -> Node {
-    match node {
-        Node::Located { location, .. } => located(*location, Node::Paragraph { text }),
-        _ => Node::Paragraph { text },
-    }
 }
 
 pub(crate) fn merge_continuations(nodes: &mut Vec<Node>) {
@@ -2403,13 +2470,44 @@ pub(crate) fn merge_continuations(nodes: &mut Vec<Node>) {
             // space, docling#3888 ("vocab-" + "ulary" -> "vocabulary");
             // docling's older serializer kept the artifact ("vocab- ulary").
             // Everything else joins with the space, as before.
-            let merged = match a.strip_suffix('\u{ad}').or_else(|| a.strip_suffix('-')) {
-                Some(stem) => format!("{stem}{b}"),
-                None => format!("{a} {b}"),
+            let (merged, a_end, b_start) =
+                match a.strip_suffix('\u{ad}').or_else(|| a.strip_suffix('-')) {
+                    Some(stem) => {
+                        let c = stem.chars().count();
+                        (format!("{stem}{b}"), c, c)
+                    }
+                    None => {
+                        let c = a.chars().count();
+                        (format!("{a} {b}"), c, c + 1)
+                    }
+                };
+            // Both sides' geometry survives as one prov fragment per source
+            // region, with charspans re-based onto the joined text (docling's
+            // merged items keep every cluster's page + bbox). A side without
+            // provenance simply contributes no fragment.
+            let mut fragments = prov_fragments(&nodes[i], page_of(nodes, i), a_end);
+            if let Some(last) = fragments.last_mut() {
+                last.chars[1] = last.chars[1].min(a_end);
+            }
+            let b_chars = b.chars().count();
+            fragments.extend(
+                prov_fragments(&nodes[j], page_of(nodes, j), b_chars)
+                    .into_iter()
+                    .map(|f| ProvFragment {
+                        chars: [
+                            f.chars[0] + b_start,
+                            (f.chars[1] + b_start).min(b_start + b_chars),
+                        ],
+                        ..f
+                    }),
+            );
+            nodes[i] = match fragments.len() {
+                0 => Node::Paragraph { text: merged },
+                _ => Node::LocatedMulti {
+                    fragments,
+                    inner: Box::new(Node::Paragraph { text: merged }),
+                },
             };
-            // Keep node i's provenance wrapper; docling's merged paragraph keeps
-            // the first fragment's geometry as its primary location.
-            nodes[i] = reparagraph(&nodes[i], merged);
             nodes.remove(j);
             // Re-check i: the merged paragraph may continue further.
         } else {
@@ -3113,6 +3211,77 @@ mod tests {
         got.extend(asm.push(nodes[start..].to_vec()));
         got.extend(asm.finish());
         assert_eq!(got, want, "stream assembly diverged (splits={splits:?})");
+    }
+
+    /// A continuation merged across a page break keeps both regions' geometry:
+    /// one prov fragment per side, each on its own page, with charspans
+    /// re-based onto the joined text (Python docling's merged items carry
+    /// every cluster's prov).
+    #[test]
+    fn cross_page_merge_keeps_both_fragments() {
+        use docling_core::ProvFragment;
+        let page_info = |n: usize| Node::PageInfo {
+            page_no: n,
+            width: 512.0,
+            height: 512.0,
+        };
+        let located_para = |loc: [u16; 4], text: &str| Node::Located {
+            location: loc,
+            inner: Box::new(Node::Paragraph { text: text.into() }),
+        };
+        let mut nodes = vec![
+            page_info(1),
+            located_para([10, 400, 250, 500], "the definition of"),
+            page_info(2),
+            located_para([260, 20, 500, 120], "lists in scope"),
+        ];
+        merge_continuations(&mut nodes);
+        assert_eq!(nodes.len(), 3);
+        let Node::LocatedMulti { fragments, inner } = &nodes[1] else {
+            panic!("expected LocatedMulti, got {:?}", nodes[1]);
+        };
+        assert_eq!(
+            **inner,
+            Node::Paragraph {
+                text: "the definition of lists in scope".into()
+            }
+        );
+        assert_eq!(
+            fragments[..],
+            [
+                ProvFragment {
+                    page_no: 1,
+                    location: [10, 400, 250, 500],
+                    chars: [0, 17],
+                },
+                ProvFragment {
+                    page_no: 2,
+                    location: [260, 20, 500, 120],
+                    chars: [18, 32],
+                },
+            ]
+        );
+
+        // A hyphen join re-bases the continuation onto the stem ("vocab-" +
+        // "ulary" → "vocabulary": fragment 2 starts where the stem ends).
+        let mut nodes = vec![
+            page_info(1),
+            located_para([0, 0, 100, 10], "vocab-"),
+            page_info(2),
+            located_para([0, 20, 100, 30], "ulary follows"),
+        ];
+        merge_continuations(&mut nodes);
+        let Node::LocatedMulti { fragments, inner } = &nodes[1] else {
+            panic!("expected LocatedMulti, got {:?}", nodes[1]);
+        };
+        assert_eq!(
+            **inner,
+            Node::Paragraph {
+                text: "vocabulary follows".into()
+            }
+        );
+        assert_eq!(fragments[0].chars, [0, 5]);
+        assert_eq!(fragments[1].chars, [5, 18]);
     }
 
     #[test]
