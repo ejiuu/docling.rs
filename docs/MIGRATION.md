@@ -205,7 +205,11 @@ populate docling's `pages` map (`{"1": {"size": {...}, "page_no": 1}}`) and
 per-item `prov` (`page_no` + BOTTOMLEFT-origin bbox in points + `charspan`),
 so `DoclingDocument.load_from_json(...)` in Python docling-core gets working
 bounding-box highlighting, page attribution and coordinate filtering — from
-the CLI, serve, and the Python/Node bindings alike. One caveat vs Python
+the CLI, serve, and the Python/Node bindings alike. Page headers/footers
+export as `texts` items on the furniture `content_layer` with their prov, in
+the body tree at reading-order position — the same shape Python docling's
+`export_to_dict()` produces (they were previously DocLang-only and absent
+from the JSON). One caveat vs Python
 docling: coordinates round-trip through the DocLang 0–511 grid, so they carry
 a quantization of up to ~page-size/512 (≈1.6 pt on A4); `charspan` always
 starts at 0 (docling.rs does not track sub-item spans).

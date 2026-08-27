@@ -279,7 +279,23 @@ impl Builder {
             Node::TextDump(text) => Some(self.add_text("text", text, parent, json!({}))),
             // Furniture is not emitted into the body/JSON (DocLang-only layer).
             Node::Furniture { .. } => None,
-            Node::PageFurniture { .. } => None,
+            // Page headers/footers: docling exports them as `texts` items with
+            // `content_layer: "furniture"`, parented into the body tree at
+            // their reading-order position (its Markdown serializer then skips
+            // non-body layers, so Markdown is unchanged).
+            Node::PageFurniture {
+                footer,
+                location,
+                text,
+            } => {
+                self.adopt_loc(Some(*location));
+                let label = if *footer {
+                    "page_footer"
+                } else {
+                    "page_header"
+                };
+                Some(self.add_text(label, text, parent, json!({ "content_layer": "furniture" })))
+            }
             // A location wrapper turns into the wrapped item's `prov` entry —
             // but only on pages the PDF paths described with a PageInfo marker
             // (other geometry-bearing backends, e.g. PPTX shapes, keep their
@@ -954,6 +970,48 @@ mod tests {
         let v: Value = serde_json::from_str(&plain.export_to_json()).unwrap();
         assert_eq!(v["pages"], serde_json::json!({}));
         assert_eq!(v["texts"][0]["prov"], serde_json::json!([]));
+    }
+
+    /// Page headers/footers export as `texts` items on the furniture content
+    /// layer with their provenance, in the body tree at reading-order position
+    /// — the shape Python docling's `export_to_dict()` produces. Markdown
+    /// still omits them.
+    #[test]
+    fn page_furniture_exports_as_furniture_layer_text() {
+        let mut doc = DoclingDocument::new("t");
+        doc.push(Node::PageInfo {
+            page_no: 1,
+            width: 512.0,
+            height: 512.0,
+        });
+        doc.push(Node::PageFurniture {
+            footer: false,
+            location: [0, 0, 128, 16],
+            text: "Article".into(),
+        });
+        doc.push(Node::Paragraph {
+            text: "body".into(),
+        });
+        doc.push(Node::PageFurniture {
+            footer: true,
+            location: [0, 496, 128, 512],
+            text: "Journal | 2023".into(),
+        });
+        let v: Value = serde_json::from_str(&doc.export_to_json()).unwrap();
+        let header = &v["texts"][0];
+        assert_eq!(header["label"], "page_header");
+        assert_eq!(header["content_layer"], "furniture");
+        assert_eq!(header["text"], "Article");
+        assert_eq!(header["prov"][0]["page_no"], 1);
+        assert_eq!(header["prov"][0]["bbox"]["t"], 512.0);
+        assert_eq!(header["prov"][0]["charspan"][1], 7);
+        assert_eq!(v["texts"][1]["content_layer"], "body");
+        assert_eq!(v["texts"][2]["label"], "page_footer");
+        // Interleaved into the body tree at reading-order position, like docling.
+        assert_eq!(v["body"]["children"][0]["$ref"], "#/texts/0");
+        assert_eq!(v["body"]["children"][1]["$ref"], "#/texts/1");
+        assert_eq!(v["body"]["children"][2]["$ref"], "#/texts/2");
+        assert!(!doc.export_to_markdown().contains("Article"));
     }
 
     #[test]
