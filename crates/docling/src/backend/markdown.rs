@@ -315,6 +315,7 @@ impl MarkdownBackend {
         }
         if !rows.is_empty() {
             out.push(Node::Table(Table {
+                caption_loc: None,
                 rows,
                 location: None,
                 structure: None,

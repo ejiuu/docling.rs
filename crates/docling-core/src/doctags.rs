@@ -577,6 +577,7 @@ fn parse_otsl(toks: &[Tok], i: &mut usize, out: &mut Vec<Node>) {
     out.push(Node::Table(Table {
         rows,
         location: (locs.len() == 4).then(|| [locs[0], locs[1], locs[2], locs[3]]),
+        caption_loc: None,
         structure: Some(structure),
         cell_blocks: None,
         cells: None,
@@ -620,6 +621,7 @@ fn parse_picture(toks: &[Tok], i: &mut usize, out: &mut Vec<Node>, close: &str) 
     out.push(located(
         Node::Picture {
             caption,
+            caption_loc: None,
             image: None,
             classification: None,
         },

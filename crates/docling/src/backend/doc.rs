@@ -1009,6 +1009,7 @@ impl NodeBuilder {
         self.flush(doc);
 
         let picture_node = |image: Option<PictureImage>| Node::Picture {
+            caption_loc: None,
             caption: None,
             image,
             classification: None,
@@ -1178,6 +1179,7 @@ impl NodeBuilder {
             })
             .collect();
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows,
             location: None,
             structure: None,

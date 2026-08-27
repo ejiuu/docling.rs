@@ -112,6 +112,12 @@ pub enum Node {
     /// it) the embedded image itself.
     Picture {
         caption: Option<String>,
+        /// The caption's own layout box (`x0,y0,x1,y1`, normalized to 0–511),
+        /// when the backend paired the caption from a located region (the PDF
+        /// pipeline does). The JSON export emits it as the caption text item's
+        /// `prov` — docling's caption items carry their region's geometry —
+        /// while Markdown/DocLang render the caption text unchanged.
+        caption_loc: Option<[u16; 4]>,
         image: Option<PictureImage>,
         /// DocumentPictureClassifier predictions (all classes, descending
         /// confidence), when the picture-classification enrichment ran.
@@ -421,6 +427,11 @@ pub struct Table {
     /// table references; DocLang emits a `<caption>` as the table's first child.
     /// `None` → the table has no caption.
     pub caption: Option<String>,
+    /// The caption's own layout box (`x0,y0,x1,y1`, normalized to 0–511), when
+    /// the backend paired the caption from a located region (the PDF pipeline
+    /// does). The JSON export emits it as the caption text item's `prov`;
+    /// Markdown/DocLang output is unaffected.
+    pub caption_loc: Option<[u16; 4]>,
     /// Optional per-cell bounding boxes, same shape as [`Self::rows`]: `[l, t,
     /// r, b]` in page points with a **top-left** origin (the PDF pipeline's
     /// native space). Set by the ML pipeline's TableFormer paths — a spanned

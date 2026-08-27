@@ -250,10 +250,12 @@ impl Builder {
             Node::Table(t) => Some(self.add_table(t, parent)),
             Node::Picture {
                 caption,
+                caption_loc,
                 image,
                 classification,
             } => Some(self.add_picture(
                 caption.as_deref(),
+                *caption_loc,
                 image.as_ref(),
                 classification.as_deref(),
                 parent,
@@ -264,7 +266,7 @@ impl Builder {
                 caption, location, ..
             } => {
                 self.adopt_loc(*location);
-                Some(self.add_picture(caption.as_deref(), None, None, parent))
+                Some(self.add_picture(caption.as_deref(), None, None, None, parent))
             }
             // A DocLang-only node is omitted from the JSON body.
             Node::DoclangOnly(_) => None,
@@ -541,9 +543,11 @@ impl Builder {
         let prov = self.take_prov(0);
         // The caption is a separate text item the table references (docling's
         // `TableItem.captions`), added before the grid so its box isn't
-        // inherited by a later item.
+        // inherited by a later item. Its own paired region box becomes the
+        // caption item's prov (docling's caption items carry their geometry).
         let mut captions = Vec::new();
         if let Some(cap) = t.caption.as_deref().filter(|c| !c.is_empty()) {
+            self.adopt_loc(t.caption_loc);
             let cap_ref = self.add_text("caption", cap, &self_ref, json!({}));
             captions.push(json!({ "$ref": cap_ref }));
         }
@@ -661,6 +665,7 @@ impl Builder {
     fn add_picture(
         &mut self,
         caption: Option<&str>,
+        caption_loc: Option<[u16; 4]>,
         image: Option<&crate::PictureImage>,
         classification: Option<&[crate::PictureClass]>,
         parent: &str,
@@ -671,7 +676,10 @@ impl Builder {
         let prov = self.take_prov(0);
         let mut captions = Vec::new();
         if let Some(cap) = caption.filter(|c| !c.is_empty()) {
-            // Emit the caption as a text item that the picture references.
+            // Emit the caption as a text item that the picture references,
+            // with its own paired region box as the item's prov (docling's
+            // caption items carry their geometry).
+            self.adopt_loc(caption_loc);
             let cap_ref = self.add_text("caption", cap, &self_ref, json!({}));
             captions.push(json!({ "$ref": cap_ref }));
         }
@@ -889,6 +897,7 @@ mod tests {
     fn doc_with_image() -> DoclingDocument {
         let mut doc = DoclingDocument::new("t");
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: Some("Fig 1".into()),
             image: Some(PictureImage {
                 mimetype: "image/png".into(),
@@ -954,6 +963,54 @@ mod tests {
         let v: Value = serde_json::from_str(&plain.export_to_json()).unwrap();
         assert_eq!(v["pages"], serde_json::json!({}));
         assert_eq!(v["texts"][0]["prov"], serde_json::json!([]));
+    }
+
+    /// A caption paired to a picture or table exports with its own region's
+    /// prov (page + bbox + charspan over the caption text) — docling's caption
+    /// items carry their geometry; they previously exported `prov: []`.
+    #[test]
+    fn paired_captions_export_their_own_prov() {
+        let mut doc = DoclingDocument::new("t");
+        doc.push(Node::PageInfo {
+            page_no: 1,
+            width: 512.0,
+            height: 512.0,
+        });
+        doc.push(Node::Located {
+            location: [0, 0, 256, 256],
+            inner: Box::new(Node::Picture {
+                caption_loc: Some([0, 260, 256, 300]),
+                caption: Some("Fig 1".into()),
+                image: None,
+                classification: None,
+            }),
+        });
+        doc.push(Node::Located {
+            location: [0, 310, 256, 400],
+            inner: Box::new(Node::Table(Table {
+                rows: vec![vec!["a".into()]],
+                caption: Some("Table 1".into()),
+                caption_loc: Some([0, 402, 256, 420]),
+                ..Table::default()
+            })),
+        });
+        let v: Value = serde_json::from_str(&doc.export_to_json()).unwrap();
+        // Picture: its own prov is the crop box; the caption item carries the
+        // caption region's box and its text's charspan.
+        assert_eq!(v["pictures"][0]["prov"][0]["bbox"]["b"], 256.0);
+        let cap = &v["texts"][0];
+        assert_eq!(cap["label"], "caption");
+        assert_eq!(cap["parent"]["$ref"], "#/pictures/0");
+        assert_eq!(cap["prov"][0]["page_no"], 1);
+        assert_eq!(cap["prov"][0]["bbox"]["t"], 252.0);
+        assert_eq!(cap["prov"][0]["bbox"]["b"], 212.0);
+        assert_eq!(cap["prov"][0]["charspan"], serde_json::json!([0, 5]));
+        let tcap = &v["texts"][1];
+        assert_eq!(tcap["label"], "caption");
+        assert_eq!(tcap["parent"]["$ref"], "#/tables/0");
+        assert_eq!(tcap["prov"][0]["charspan"], serde_json::json!([0, 7]));
+        // The table keeps its own (wrapper) box, not the caption's.
+        assert_eq!(v["tables"][0]["prov"][0]["bbox"]["t"], 202.0);
     }
 
     #[test]
@@ -1027,6 +1084,7 @@ mod tests {
             layer: None,
         });
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows: vec![vec!["A".into(), "B".into()]],
             location: None,
             structure: None,

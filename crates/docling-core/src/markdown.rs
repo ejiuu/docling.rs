@@ -825,6 +825,7 @@ mod tests {
         // the padded GitHub serializer (covered by the regression fixtures).
         doc.compact_tables = true;
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows: vec![vec!["a".into(), "b".into()], vec!["1".into(), "2".into()]],
             location: None,
             structure: None,
@@ -840,6 +841,7 @@ mod tests {
     fn renders_padded_github_table_by_default() {
         let mut doc = DoclingDocument::new("t");
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows: vec![vec!["a".into(), "b".into()], vec!["1".into(), "2".into()]],
             location: None,
             structure: None,
@@ -959,6 +961,7 @@ mod tests {
             pretty: None,
         });
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows: vec![vec!["a".into(), "b".into()], vec!["1".into(), "2".into()]],
             location: None,
             structure: None,
@@ -967,6 +970,7 @@ mod tests {
             caption: None,
         }));
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: Some("Fig 1".into()),
             image: Some(PictureImage {
                 mimetype: "image/png".into(),
@@ -980,6 +984,7 @@ mod tests {
         // A second embedded picture, so referenced mode must keep numbering
         // (`image_000001`) across chunk boundaries.
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: None,
             image: Some(PictureImage {
                 mimetype: "image/png".into(),

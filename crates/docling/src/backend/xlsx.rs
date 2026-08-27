@@ -441,6 +441,7 @@ fn sheet_items<F: Fn(&str, &str) -> Vec<String> + Sync>(ctx: SheetCtx<'_, F>) ->
                         items.push((
                             item.bbox,
                             Node::Picture {
+                                caption_loc: None,
                                 caption: None,
                                 image: dimages.get(&rid).cloned(),
                                 classification: None,
@@ -789,6 +790,7 @@ pub(crate) fn find_tables(
             });
             tables.push(FoundTable {
                 table: Table {
+                    caption_loc: None,
                     rows,
                     location: None,
                     structure,

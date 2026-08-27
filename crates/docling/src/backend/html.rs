@@ -272,6 +272,7 @@ fn walk_block(
                     // Python backend (inline images inside text stay inline).
                     flush_inline(&mut inline, nodes);
                     nodes.push(Node::Picture {
+                        caption_loc: None,
                         caption: e.attr("alt").filter(|a| !a.is_empty()).map(str::to_string),
                         image: img_src(e).and_then(|s| images.resolve(&s)),
                         classification: None,
@@ -280,6 +281,7 @@ fn walk_block(
                     // docling turns these into an image annotated with the kind.
                     flush_inline(&mut inline, nodes);
                     nodes.push(Node::Picture {
+                        caption_loc: None,
                         caption: None,
                         image: None,
                         classification: None,
@@ -297,6 +299,7 @@ fn walk_block(
                         // wrapper.
                         flush_inline(&mut inline, nodes);
                         nodes.push(Node::Picture {
+                            caption_loc: None,
                             caption,
                             image: src.as_deref().and_then(|s| images.resolve(s)),
                             classification: None,
@@ -426,6 +429,7 @@ fn handle_block(
             // `<figcaption>`.
             if has_descendant(elem, "img") {
                 nodes.push(Node::Picture {
+                    caption_loc: None,
                     caption: figure_caption(elem),
                     image: figure_img_src(elem).and_then(|s| images.resolve(&s)),
                     classification: None,
@@ -1344,6 +1348,7 @@ fn parse_table_cells(
         .map(|row| row.into_iter().map(Option::unwrap_or_default).collect())
         .collect();
     (!rows.is_empty()).then_some(Table {
+        caption_loc: None,
         rows,
         location: None,
         structure: Some(docling_core::TableStructure {

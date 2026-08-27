@@ -122,6 +122,7 @@ impl Parser {
             let cap = self.take_caption(doc);
             let _ = caption; // alt text is not rendered by docling's markdown export
             self.deferred.push(Node::Picture {
+                caption_loc: None,
                 caption: cap,
                 image: None,
                 classification: None,
@@ -235,6 +236,7 @@ impl Parser {
                 })
                 .collect();
             doc.push(Node::Table(Table {
+                caption_loc: None,
                 rows,
                 location: None,
                 structure: None,

@@ -267,6 +267,7 @@ pub fn chart_table_from_columns(
         r[0] = true;
     }
     Some(docling_core::Table {
+        caption_loc: None,
         rows,
         location: None,
         structure: Some(docling_core::TableStructure {

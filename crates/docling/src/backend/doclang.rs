@@ -768,6 +768,7 @@ fn parse_table(el: XmlNode) -> Option<Table> {
         .map(|k| pad(k).iter().map(|c| *c == CellKind::RowHeader).collect())
         .collect();
     Some(Table {
+        caption_loc: None,
         rows,
         location: None,
         structure: Some(TableStructure {
@@ -889,6 +890,7 @@ fn parse_picture(el: XmlNode) -> Node {
         .find(|c| c.has_tag_name("layer"))
         .and_then(parse_layer);
     let picture = Node::Picture {
+        caption_loc: None,
         caption,
         image: None,
         classification: None,

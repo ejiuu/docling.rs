@@ -566,6 +566,7 @@ fn grid_table(cells: &[(Anchor, ShapeText)]) -> Option<Table> {
         }
     });
     Some(Table {
+        caption_loc: None,
         rows,
         location: None,
         structure,

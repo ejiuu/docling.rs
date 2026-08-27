@@ -248,6 +248,7 @@ fn table_item(item: &Value, root: &Value, doc: &mut DoclingDocument) {
             || structure.col_continuation.iter().flatten().any(|&b| b)
             || structure.row_continuation.iter().flatten().any(|&b| b);
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows,
             location: None,
             structure: has_structure.then_some(structure),
@@ -267,6 +268,7 @@ fn flags(cells: &[Value], f: impl FnMut(&Value) -> bool) -> Vec<bool> {
 fn picture_item(item: &Value, root: &Value, doc: &mut DoclingDocument) {
     // docling renders the image marker first, then each caption as a paragraph.
     doc.push(Node::Picture {
+        caption_loc: None,
         caption: None,
         image: None,
         classification: None,

@@ -331,6 +331,7 @@ fn render_page(
             });
         }
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows,
             location: None,
             structure: None,
@@ -663,6 +664,7 @@ mod tests {
                 Node::Paragraph { text: "App".into() },
                 Node::Paragraph { text: "DB".into() },
                 Node::Table(Table {
+                    caption_loc: None,
                     rows: vec![
                         vec!["From".into(), "To".into(), "Label".into()],
                         vec!["App".into(), "DB".into(), "reads".into()],

@@ -804,6 +804,7 @@ fn add_figure(doc: &mut DoclingDocument, node: XmlNode) {
     };
     let fig_text = format!("{label}{sep}{caption}");
     doc.push(Node::Picture {
+        caption_loc: None,
         caption: (!fig_text.is_empty()).then(|| escape_text(&fig_text)),
         image: None,
         classification: None,
@@ -959,6 +960,7 @@ fn parse_jats_table(table: XmlNode) -> Option<Table> {
         col_header,
     });
     Some(Table {
+        caption_loc: None,
         rows: grid,
         location: None,
         structure,

@@ -39,6 +39,7 @@ impl DeclarativeBackend for CsvBackend {
                 row.resize(num_cols, String::new());
             }
             doc.push(Node::Table(Table {
+                caption_loc: None,
                 rows,
                 location: None,
                 structure: None,

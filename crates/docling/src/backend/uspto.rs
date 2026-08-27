@@ -649,6 +649,7 @@ fn parse_table(table: XmlNode) -> Option<Table> {
         return None;
     }
     Some(Table {
+        caption_loc: None,
         rows,
         location: None,
         structure: Some(TableStructure {

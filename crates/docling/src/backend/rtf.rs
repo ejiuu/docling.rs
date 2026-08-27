@@ -510,6 +510,7 @@ impl<'a> Parser<'a> {
             .collect();
         let (width, height) = image_size(mimetype, &data).unwrap_or((0, 0));
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: None,
             image: Some(PictureImage {
                 mimetype: mimetype.to_string(),
@@ -723,6 +724,7 @@ impl<'a> Parser<'a> {
             row.resize(width, String::new());
         }
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows,
             location: None,
             structure: None,

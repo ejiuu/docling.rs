@@ -399,6 +399,7 @@ fn handle_paragraph_inner(
                 }
                 for image in drawing_images(tp, ctx, false) {
                     doc.push(Node::Picture {
+                        caption_loc: None,
                         caption: None,
                         image,
                         classification: None,
@@ -418,6 +419,7 @@ fn handle_paragraph_inner(
     // single rendered placeholder (see `drawing_images`).
     for image in drawing_images(p, ctx, true) {
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: None,
             image,
             classification: None,
@@ -1441,6 +1443,7 @@ fn parse_table_with(tbl: XmlNode, ctx: &Ctx, nested: bool) -> Option<Table> {
         }
     });
     Some(Table {
+        caption_loc: None,
         rows: grid,
         location: None,
         structure,

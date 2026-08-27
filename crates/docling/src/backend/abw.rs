@@ -163,6 +163,7 @@ fn emit_paragraph(
                 }
             });
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: None,
             image,
             classification: None,

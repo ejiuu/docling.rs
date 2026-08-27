@@ -408,6 +408,7 @@ fn handle_shape(
                     doc,
                     shape_location(shape, slide_size, phmap),
                     Node::Picture {
+                        caption_loc: None,
                         caption: None,
                         image: images.get(&rid).cloned(),
                         classification: None,
@@ -736,6 +737,7 @@ fn parse_table(tbl: XmlNode) -> Option<Table> {
         .map(|ri| first_row_header && ri == 0)
         .collect();
     Some(Table {
+        caption_loc: None,
         rows: grid,
         location: None,
         structure: Some(TableStructure {

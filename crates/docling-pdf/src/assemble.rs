@@ -1971,6 +1971,12 @@ pub fn assemble_page(
             let caption = caption_for[i]
                 .map(|ci| md_escape(&region_texts[ci]))
                 .filter(|t| !t.is_empty());
+            // The paired caption region's own box, for the caption text item's
+            // JSON prov (docling's caption items carry their geometry).
+            let caption_loc = caption
+                .is_some()
+                .then(|| caption_for[i].map(|ci| norm_loc(&regions[ci], page.width, page_h)))
+                .flatten();
             let classification = match &enrichments[i] {
                 Some(Enrichment::PictureClasses(classes)) => Some(classes.clone()),
                 _ => None,
@@ -1985,6 +1991,7 @@ pub fn assemble_page(
                 loc,
                 Node::Picture {
                     caption,
+                    caption_loc,
                     image,
                     classification,
                 },
@@ -2088,11 +2095,18 @@ pub fn assemble_page(
                 let caption = table_caption_for[i]
                     .map(|ci| md_escape(&region_texts[ci]))
                     .filter(|t| !t.is_empty());
+                let caption_loc = caption
+                    .is_some()
+                    .then(|| {
+                        table_caption_for[i].map(|ci| norm_loc(&regions[ci], page.width, page_h))
+                    })
+                    .flatten();
                 nodes.push(located(
                     loc,
                     Node::Table(Table {
                         rows,
                         location: None,
+                        caption_loc,
                         structure,
                         cell_blocks: None,
                         cells,
@@ -3126,6 +3140,7 @@ mod tests {
         let wrap = [
             para("the wing type that is"),
             Node::Picture {
+                caption_loc: None,
                 caption: None,
                 image: None,
                 classification: None,

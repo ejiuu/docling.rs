@@ -398,6 +398,7 @@ mod picture_only {
         let pic = Node::Located {
             location: [1, 2, 3, 4],
             inner: Box::new(Node::Picture {
+                caption_loc: None,
                 caption: None,
                 image: None,
                 classification: None,

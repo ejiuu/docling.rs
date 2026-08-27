@@ -637,6 +637,7 @@ fn emit_paragraph_images(el: XmlNode, styles: &Styles, doc: &mut DoclingDocument
     {
         if image_can_be_bitmap(img, attr(img, "href").unwrap_or("")) {
             doc.push(Node::Picture {
+                caption_loc: None,
                 caption: None,
                 image: None,
                 classification: None,
@@ -677,6 +678,7 @@ fn emit_frame_graphic(frame: XmlNode, styles: &Styles, doc: &mut DoclingDocument
     });
     if has_real_image {
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: None,
             image: None,
             classification: None,
@@ -1062,6 +1064,7 @@ fn parse_table(table: XmlNode, styles: &Styles) -> Option<Table> {
             .collect()
     });
     Some(Table {
+        caption_loc: None,
         rows,
         location: None,
         structure: Some(TableStructure {
@@ -1350,6 +1353,7 @@ pub(crate) fn emit_sheet_regions(
                 })
                 .collect();
             doc.push(Node::Table(Table {
+                caption_loc: None,
                 rows,
                 location: None,
                 structure: None,
@@ -1572,6 +1576,7 @@ fn walk_slide_frame(frame: XmlNode, styles: &Styles, doc: &mut DoclingDocument, 
             continue;
         }
         doc.push(Node::Picture {
+            caption_loc: None,
             caption: None,
             image: None,
             classification: None,

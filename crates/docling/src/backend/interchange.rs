@@ -304,6 +304,7 @@ fn convert_dbf(d: &[u8], doc: &mut DoclingDocument) -> Result<(), ConversionErro
         rows.push(row);
     }
     doc.push(Node::Table(Table {
+        caption_loc: None,
         rows,
         location: None,
         structure: None,

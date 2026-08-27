@@ -150,6 +150,7 @@ fn collect_content(lines: &[&str], i: &mut usize, label: &str, visited: &mut [bo
 fn emit(label: &str, content: &str, caption: Option<String>, doc: &mut DoclingDocument) {
     match label {
         "figure" | "image" => doc.push(Node::Picture {
+            caption_loc: None,
             caption,
             image: None,
             classification: None,

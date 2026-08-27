@@ -294,6 +294,7 @@ fn emit_table(inner: &str, doc: &mut DoclingDocument) {
     }
     if !rows.is_empty() {
         doc.push(Node::Table(Table {
+            caption_loc: None,
             rows,
             location: None,
             structure: None,
