@@ -513,7 +513,16 @@ fn parse_tounicode(data: &[u8]) -> HashMap<u32, String> {
         if !s.starts_with('<') || !s.ends_with('>') {
             return None;
         }
-        let h = &s[1..s.len() - 1];
+        // PDF hex strings ignore interior whitespace (`<0066 006C>` is "fl" —
+        // real CMaps line-wrap or space multi-unit expansions like ligatures),
+        // and an odd final digit reads as if followed by 0.
+        let mut h: String = s[1..s.len() - 1]
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect();
+        if h.len() % 2 == 1 {
+            h.push('0');
+        }
         let bytes: Vec<u8> = (0..h.len())
             .step_by(2)
             .filter_map(|i| u8::from_str_radix(h.get(i..i + 2)?, 16).ok())
@@ -1898,6 +1907,34 @@ fn macroman_table() -> HashMap<u8, char> {
         m.insert(b, c);
     }
     m
+}
+
+#[cfg(test)]
+mod tounicode_cmap {
+    /// PDF hex strings ignore interior whitespace — real UCMaps (e.g. callas
+    /// pdfToolbox output) write a ligature expansion as `<0066 006C>` ("fl").
+    /// Splitting on raw 2-char steps read that as `f\u{6}` and leaked the
+    /// control char into extracted text ("blood f\u{6}ow"). An odd trailing
+    /// digit reads as if followed by 0, per the spec.
+    #[test]
+    fn hex_strings_ignore_interior_whitespace() {
+        let cmap = b"begincmap\n\
+            1 begincodespacerange\n<19> <d7>\nendcodespacerange\n\
+            1 beginbfchar\n<25> <0066 0066 0069>\nendbfchar\n\
+            1 beginbfrange\n<1f> <20> [<0066 006C><0020>]\nendbfrange\n\
+            endcmap";
+        let map = super::parse_tounicode(cmap);
+        assert_eq!(map.get(&0x25).map(String::as_str), Some("ffi"));
+        assert_eq!(map.get(&0x1f).map(String::as_str), Some("fl"));
+        assert_eq!(map.get(&0x20).map(String::as_str), Some(" "));
+    }
+
+    #[test]
+    fn odd_length_hex_pads_with_zero() {
+        let cmap = b"begincmap\n1 beginbfchar\n<41> <004>\nendbfchar\nendcmap";
+        let map = super::parse_tounicode(cmap);
+        assert_eq!(map.get(&0x41).map(String::as_str), Some("@")); // 0x0040
+    }
 }
 
 #[cfg(test)]
